@@ -1,0 +1,20 @@
+groups:
+  - name: atlas-api-availability
+    rules:
+      - alert: AtlasApiUnavailable
+        expr: up{job="atlas-api"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Atlas API metrics target is unavailable
+          description: Prometheus has been unable to scrape the Atlas API for at least two minutes.
+
+      - alert: AtlasApiAuthenticationFailureSpike
+        expr: sum(rate(atlas_auth_failures_total[5m])) > 5
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: Atlas API authentication failures are elevated
+          description: Authentication failures exceed five per second over the five-minute rate window. Check abuse, client configuration, and identity-provider health.
