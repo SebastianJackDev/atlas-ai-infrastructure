@@ -26,13 +26,10 @@ jobs:
             -o /tmp/atlas-source.zip
           python - <<'PY'
           import base64, json, os, pathlib, urllib.error, urllib.request, zipfile
-
           repo = os.environ["GITHUB_REPOSITORY"]
           token = os.environ["GH_TOKEN"]
-          archive = "/tmp/atlas-source.zip"
           prefix = "src/atlas-ai-infrastructure/"
-
-          with zipfile.ZipFile(archive) as z:
+          with zipfile.ZipFile("/tmp/atlas-source.zip") as z:
               bad = z.testzip()
               if bad:
                   raise SystemExit(f"Corrupt ZIP entry: {bad}")
@@ -44,14 +41,12 @@ jobs:
                   p = pathlib.PurePosixPath(rel)
                   if not rel or p.is_absolute() or ".." in p.parts:
                       raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  if p.parts[0] == ".github":
+                      print(f"Skipping workflow-managed file: {rel}")
+                      continue
                   if p.name == ".env" or p.suffix.lower() in {".pem", ".key"} or p.name == "id_rsa":
                       raise SystemExit(f"Refusing secret-like file: {rel}")
-                  data = z.read(info)
-                  entries.append((rel, data))
-
-          if not entries:
-              raise SystemExit("No project files found in expected archive folder")
-
+                  entries.append((rel, z.read(info)))
           def api(method, path, payload=None):
               url = f"https://api.github.com/repos/{repo}/contents/{path}"
               body = None if payload is None else json.dumps(payload).encode()
@@ -68,26 +63,20 @@ jobs:
               except urllib.error.HTTPError as e:
                   detail = e.read().decode(errors="replace")
                   raise RuntimeError(f"GitHub API {method} {path}: HTTP {e.code}: {detail}") from e
-
           published = 0
           for rel, data in entries:
-              path = rel
-              encoded = base64.b64encode(data).decode("ascii")
-              payload = {
-                  "message": f"Publish Atlas source: {path}",
-                  "content": encoded,
-                  "branch": "main",
-              }
+              payload = {"message": f"Publish Atlas source: {rel}",
+                         "content": base64.b64encode(data).decode("ascii"),
+                         "branch": "main"}
               try:
-                  api("PUT", path, payload)
+                  api("PUT", rel, payload)
               except RuntimeError as exc:
                   if "HTTP 422" not in str(exc):
                       raise
-                  existing = api("GET", path)
+                  existing = api("GET", rel)
                   payload["sha"] = existing["sha"]
-                  api("PUT", path, payload)
+                  api("PUT", rel, payload)
               published += 1
-              print(f"Published {published}/{len(entries)}: {path}")
-
-          print(f"Successfully published {published} project files.")
+              print(f"Published {published}/{len(entries)}: {rel}")
+          print(f"Successfully published {published} non-workflow project files.")
           PY
