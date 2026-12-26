@@ -1,0 +1,48 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  control-plane:
+    name: Control plane checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install dependencies
+        working-directory: control-plane
+        run: npm install
+      - name: Run type checks and tests
+        working-directory: control-plane
+        run: npm run check
+      - name: Build
+        working-directory: control-plane
+        run: npm run build
+
+  worker:
+    name: Worker checks
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+      - name: Set up Go
+        uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+      - name: Run tests
+        working-directory: worker
+        run: go test ./...
+      - name: Run race tests
+        working-directory: worker
+        run: go test -race ./...
