@@ -1,0 +1,77 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: atlas_admin
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set a strong POSTGRES_PASSWORD}
+      POSTGRES_DB: atlas
+      API_DB_PASSWORD: ${API_DB_PASSWORD:?set a strong API_DB_PASSWORD}
+      WORKER_DB_PASSWORD: ${WORKER_DB_PASSWORD:?set a strong WORKER_DB_PASSWORD}
+    volumes:
+      - atlas_pg:/var/lib/postgresql/data
+      - ./db/000_roles.sql:/docker-entrypoint-initdb.d/000_roles.sql:ro
+      - ./db/001_init.sql:/docker-entrypoint-initdb.d/001_init.sql:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U atlas_admin -d atlas"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+    networks: [backend]
+
+  api:
+    build: ./control-plane
+    init: true
+    restart: unless-stopped
+    environment:
+      NODE_ENV: ${NODE_ENV:-development}
+      DATABASE_URL: postgres://atlas_api:${API_DB_PASSWORD:?set API_DB_PASSWORD}@postgres:5432/atlas
+      ATLAS_TENANT_KEYS: '${ATLAS_TENANT_KEYS:-{}}'
+      OIDC_ISSUER: ${OIDC_ISSUER:-}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:-}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:-}
+      OIDC_TENANT_CLAIM: ${OIDC_TENANT_CLAIM:-tenant_id}
+      OIDC_JWKS_TTL_MS: ${OIDC_JWKS_TTL_MS:-300000}
+      METRICS_TOKEN: ${METRICS_TOKEN:?set a 32+ character metrics token}
+      METRICS_TOKEN_PREVIOUS: ${METRICS_TOKEN_PREVIOUS:-}
+      PORT: 8080
+      DATABASE_SSL_CA: ${DATABASE_SSL_CA:-}
+      MAX_ACTIVE_TASKS_PER_TENANT: ${MAX_ACTIVE_TASKS_PER_TENANT:-1000}
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    depends_on:
+      postgres: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [backend]
+
+  worker:
+    build: ./worker
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 35s
+    environment:
+      DATABASE_URL: postgres://atlas_worker:${WORKER_DB_PASSWORD:?set WORKER_DB_PASSWORD}@postgres:5432/atlas
+      APP_ENV: ${APP_ENV:-development}
+      WORKER_ID: ${WORKER_ID:-atlas-worker-1}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    depends_on:
+      postgres: { condition: service_healthy }
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [backend]
+
+volumes:
+  atlas_pg:
+networks:
+  backend:
+    internal: true
