@@ -1,0 +1,20 @@
+Atlas AI Infrastructure v0.4.15 — verification status (2026-12-26)
+
+PASS: local backup/restore safety harness (5 assertions) using stub age/PostgreSQL executables only; not a real cryptographic or database restore.
+PASS: OIDC smoke harness (6 assertions) using a local RSA key and mocked JWKS fetch; not a live identity-provider test.
+PASS: production Compose contract test covering API/worker file-backed DSNs, tenant binding, CA mounts, TLS documentation, and loopback publishing.
+PASS: CI release-pipeline contract test covering migration 004, tenant isolation SQL, npm ci/check/build/audit, Go race/vet, and govulncheck.
+PASS: shell syntax, Go formatting, package JSON parsing, and YAML parsing.
+PASS: source ZIP archive integrity checked after packaging.
+PASS: preflight fails closed when required Docker/PostgreSQL/age tools, npm lockfile/dependencies, Go checksum file, or pgx module cache are missing; it also blocks if gofmt is unavailable.
+
+IMPLEMENTED BUT NOT EXECUTED: PostgreSQL migration 004, per-tenant API/worker role provisioning, session_user RLS, and two-tenant isolation SQL tests. CI is configured to run these gates but no CI run is claimed here.
+
+BLOCKED: TypeScript compile/unit tests because package-lock.json and node_modules are absent and npm registry access is unavailable.
+BLOCKED: Go tests/vet because go.sum and the pgx module cache are absent and the Go module proxy is unavailable.
+BLOCKED: Docker image build/Compose runtime because Docker CLI/daemon are unavailable.
+BLOCKED: PostgreSQL migration/integration because PostgreSQL server/client tools are unavailable.
+NOT RUN: real age-encrypted backup/restore, RPO/RTO measurement, vulnerability/SBOM/image/secret scans, load/soak, chaos/failover, alert routing, and independent penetration testing.
+
+Five-stage execution plan: docs/five-stage-production-execution.md.
+Decision: NOT APPROVED FOR PRODUCTION. Use only isolated staging with synthetic data until every mandatory gate has retained passing evidence.
