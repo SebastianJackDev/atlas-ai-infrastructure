@@ -1,4 +1,4 @@
-name: Expand Atlas source archive
+name: Publish Atlas source without git checkout
 
 on:
   push:
@@ -6,43 +6,88 @@ on:
     paths:
       - "atlas-ai-infrastructure-v0.4.15-staging-validation-attempt.zip"
       - ".github/workflows/expand-source.yml"
-      - "README.md"
+  workflow_dispatch:
 
 permissions:
   contents: write
 
 jobs:
-  expand-source:
+  publish-source:
     runs-on: ubuntu-latest
     steps:
-      - name: Check out repository
-        uses: actions/checkout@v4
-        with:
-          ref: main
-          persist-credentials: true
-
-      - name: Validate and expand source archive
+      - name: Download and validate source archive
+        env:
+          GH_TOKEN: ${{ github.token }}
         shell: bash
         run: |
           set -euo pipefail
-          archive="atlas-ai-infrastructure-v0.4.15-staging-validation-attempt.zip"
-          test -f "$archive"
-          unzip -t "$archive"
-          tmp="$(mktemp -d)"
-          trap 'rm -rf "$tmp"' EXIT
-          unzip -q "$archive" -d "$tmp"
-          source_dir="$tmp/src/atlas-ai-infrastructure"
-          test -d "$source_dir"
-          if find "$source_dir" -type f \( -name ".env" -o -name "*.pem" -o -name "*.key" -o -name "id_rsa" \) -print -quit | grep -q .; then
-            echo "Refusing to publish secret-like files."
-            exit 1
-          fi
-          cp -a "$source_dir/." .
-          rm -f .github/workflows/expand-source.yml
-          git config user.name "github-actions[bot]"
-          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git add -A
-          if ! git diff --cached --quiet; then
-            git commit -m "Add expanded Atlas AI Infrastructure source"
-            git push
-          fi
+          curl -fsSL \
+            "https://raw.githubusercontent.com/${GITHUB_REPOSITORY}/main/atlas-ai-infrastructure-v0.4.15-staging-validation-attempt.zip" \
+            -o /tmp/atlas-source.zip
+          python - <<'PY'
+          import base64, json, os, pathlib, urllib.error, urllib.request, zipfile
+
+          repo = os.environ["GITHUB_REPOSITORY"]
+          token = os.environ["GH_TOKEN"]
+          archive = "/tmp/atlas-source.zip"
+          prefix = "src/atlas-ai-infrastructure/"
+
+          with zipfile.ZipFile(archive) as z:
+              bad = z.testzip()
+              if bad:
+                  raise SystemExit(f"Corrupt ZIP entry: {bad}")
+              entries = []
+              for info in z.infolist():
+                  if info.is_dir() or not info.filename.startswith(prefix):
+                      continue
+                  rel = info.filename[len(prefix):]
+                  p = pathlib.PurePosixPath(rel)
+                  if not rel or p.is_absolute() or ".." in p.parts:
+                      raise SystemExit(f"Unsafe archive path: {info.filename}")
+                  if p.name == ".env" or p.suffix.lower() in {".pem", ".key"} or p.name == "id_rsa":
+                      raise SystemExit(f"Refusing secret-like file: {rel}")
+                  data = z.read(info)
+                  entries.append((rel, data))
+
+          if not entries:
+              raise SystemExit("No project files found in expected archive folder")
+
+          def api(method, path, payload=None):
+              url = f"https://api.github.com/repos/{repo}/contents/{path}"
+              body = None if payload is None else json.dumps(payload).encode()
+              req = urllib.request.Request(url, data=body, method=method)
+              req.add_header("Authorization", f"Bearer {token}")
+              req.add_header("Accept", "application/vnd.github+json")
+              req.add_header("X-GitHub-Api-Version", "2022-11-28")
+              if body is not None:
+                  req.add_header("Content-Type", "application/json")
+              try:
+                  with urllib.request.urlopen(req) as response:
+                      raw = response.read()
+                      return json.loads(raw) if raw else {}
+              except urllib.error.HTTPError as e:
+                  detail = e.read().decode(errors="replace")
+                  raise RuntimeError(f"GitHub API {method} {path}: HTTP {e.code}: {detail}") from e
+
+          published = 0
+          for rel, data in entries:
+              path = rel
+              encoded = base64.b64encode(data).decode("ascii")
+              payload = {
+                  "message": f"Publish Atlas source: {path}",
+                  "content": encoded,
+                  "branch": "main",
+              }
+              try:
+                  api("PUT", path, payload)
+              except RuntimeError as exc:
+                  if "HTTP 422" not in str(exc):
+                      raise
+                  existing = api("GET", path)
+                  payload["sha"] = existing["sha"]
+                  api("PUT", path, payload)
+              published += 1
+              print(f"Published {published}/{len(entries)}: {path}")
+
+          print(f"Successfully published {published} project files.")
+          PY
