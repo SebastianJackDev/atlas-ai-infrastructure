@@ -1,0 +1,70 @@
+# Standalone production application stack using an externally managed PostgreSQL service.
+# Run: docker compose --env-file .env.production -f docker-compose.production.yml up -d --build
+services:
+  api:
+    build: ./control-plane
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 20s
+    mem_limit: ${API_MEMORY_LIMIT:-1g}
+    cpus: ${API_CPUS:-1.0}
+    pids_limit: 256
+    environment:
+      NODE_ENV: production
+      DATABASE_URL_FILE: /run/secrets/api_database_url
+      ATLAS_DATABASE_TENANT_ID: ${TENANT_ID:?set TENANT_ID}
+      DATABASE_SSL_CA: /run/secrets/postgres_ca
+      OIDC_ISSUER: ${OIDC_ISSUER:?set OIDC_ISSUER}
+      OIDC_AUDIENCE: ${OIDC_AUDIENCE:?set OIDC_AUDIENCE}
+      OIDC_JWKS_URL: ${OIDC_JWKS_URL:?set OIDC_JWKS_URL}
+      OIDC_TENANT_CLAIM: ${OIDC_TENANT_CLAIM:-tenant_id}
+      OIDC_JWKS_TTL_MS: ${OIDC_JWKS_TTL_MS:-300000}
+      ATLAS_TENANT_KEYS: '{}'
+      METRICS_TOKEN_FILE: /run/secrets/metrics_token
+      PORT: 8080
+      MAX_ACTIVE_TASKS_PER_TENANT: ${MAX_ACTIVE_TASKS_PER_TENANT:-1000}
+    ports: ["127.0.0.1:${API_PORT:-8080}:8080"]
+    secrets: [api_database_url, metrics_token, postgres_ca]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:8080/health/ready').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 15s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
+    networks: [app]
+  worker:
+    build: ./worker
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 35s
+    mem_limit: ${WORKER_MEMORY_LIMIT:-2g}
+    cpus: ${WORKER_CPUS:-2.0}
+    pids_limit: 256
+    environment:
+      DATABASE_URL_FILE: /run/secrets/worker_database_url
+      WORKER_TENANT_ID: ${TENANT_ID:?set TENANT_ID}
+      APP_ENV: production
+      WORKER_ID: ${WORKER_ID:-atlas-worker-prod-1}
+      WORKER_CONCURRENCY: ${WORKER_CONCURRENCY:-4}
+    secrets: [worker_database_url, postgres_ca]
+    read_only: true
+    tmpfs: [/tmp]
+    security_opt: [no-new-privileges:true]
+    cap_drop: [ALL]
+    networks: [app]
+secrets:
+  api_database_url:
+    file: ${API_DATABASE_URL_FILE:?set API_DATABASE_URL_FILE}
+  worker_database_url:
+    file: ${WORKER_DATABASE_URL_FILE:?set WORKER_DATABASE_URL_FILE}
+  metrics_token:
+    file: ${METRICS_TOKEN_FILE:?set METRICS_TOKEN_FILE}
+  postgres_ca:
+    file: ${POSTGRES_CA_FILE:?set POSTGRES_CA_FILE}
+networks:
+  app:
+    driver: bridge
