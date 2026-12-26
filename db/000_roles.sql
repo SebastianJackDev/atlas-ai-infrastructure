@@ -1,0 +1,6 @@
+\getenv api_password API_DB_PASSWORD
+\getenv worker_password WORKER_DB_PASSWORD
+SELECT format('CREATE ROLE atlas_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD %L', :'api_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='atlas_api') \gexec
+SELECT format('ALTER ROLE atlas_api LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD %L', :'api_password') \gexec
+SELECT format('CREATE ROLE atlas_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD %L', :'worker_password') WHERE NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname='atlas_worker') \gexec
+SELECT format('ALTER ROLE atlas_worker LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE NOINHERIT PASSWORD %L', :'worker_password') \gexec
