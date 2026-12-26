@@ -6,6 +6,7 @@ on:
     paths:
       - "atlas-ai-infrastructure-v0.4.15-staging-validation-attempt.zip"
       - ".github/workflows/expand-source.yml"
+      - "README.md"
 
 permissions:
   contents: write
