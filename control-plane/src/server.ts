@@ -209,7 +209,7 @@ export async function buildApp(): Promise<FastifyInstance> {
   });
 
   app.setErrorHandler((error, req, reply) => {
-    const statusCode = error.statusCode ?? 500;
+    const statusCode = error instanceof Error && "statusCode" in error && typeof error.statusCode === "number" ? error.statusCode : 500;
     if (statusCode >= 500) req.log.error({ err: error }, "unhandled request error");
     if (statusCode === 413) return reply.code(413).send({ error: "payload_too_large", requestId: req.id });
     if (statusCode === 429) return reply.code(429).send({ error: "rate_limit_exceeded", requestId: req.id });
