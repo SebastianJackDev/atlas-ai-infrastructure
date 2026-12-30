@@ -76,7 +76,7 @@ export async function authenticateOidc(token: string, requiredPermission: string
     let jwk = keys.find((key) => key.kid === header.kid);
     if (!jwk) { keys = await loadJwks(true); jwk = keys.find((key) => key.kid === header.kid); }
     if (!jwk) return null;
-    const publicKey = createPublicKey({ key: jwk as unknown as JsonWebKey, format: "jwk" });
+    const publicKey = createPublicKey({ key: jwk as unknown as import("node:crypto").JsonWebKey, format: "jwk" });
     if (publicKey.asymmetricKeyType !== "rsa" || (publicKey.asymmetricKeyDetails?.modulusLength ?? 0) < 2048) return null;
     const valid = verifySignature("RSA-SHA256", Buffer.from(`${parts[0]}.${parts[1]}`), publicKey, Buffer.from(parts[2], "base64url"));
     if (!valid) return null;
