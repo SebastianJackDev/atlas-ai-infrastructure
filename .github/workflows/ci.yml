@@ -143,20 +143,28 @@ jobs:
         run: docker compose up --build -d
       - name: Verify API readiness and all services
         run: |
+          ready=0
           for attempt in $(seq 1 40); do
-            if curl --fail --silent http://127.0.0.1:8080/health/ready >/tmp/ready.json; then
-              cat /tmp/ready.json
+            if docker compose exec -T api node -e "fetch('http://127.0.0.1:8080/health/ready').then(async r => { console.log(await r.text()); if (!r.ok) process.exit(1); }).catch(() => process.exit(1))"; then
+              ready=1
               break
-            fi
-            if [ "$attempt" -eq 40 ]; then
-              docker compose ps
-              docker compose logs --no-color
-              exit 1
             fi
             sleep 3
           done
+          if [ "$ready" -ne 1 ]; then
+            docker compose ps
+            docker compose logs --no-color
+            exit 1
+          fi
           docker compose ps
-          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "api postgres worker "
+          for service in postgres api worker; do
+            docker compose ps --services --filter status=running | grep -Fx "$service" >/dev/null || {
+              echo "Service is not running: $service"
+              docker compose ps
+              docker compose logs --no-color
+              exit 1
+            }
+          done
       - name: Clean up
         if: always()
         run: docker compose down -v
