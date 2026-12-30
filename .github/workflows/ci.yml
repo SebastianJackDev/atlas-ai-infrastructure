@@ -28,6 +28,9 @@ jobs:
       - name: Install dependencies
         working-directory: control-plane
         run: npm install
+      - name: Audit production npm dependencies
+        working-directory: control-plane
+        run: npm audit --omit=dev --audit-level=high
       - name: Run type checks and tests
         working-directory: control-plane
         run: npm run check
