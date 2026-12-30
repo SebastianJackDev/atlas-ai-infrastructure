@@ -113,3 +113,44 @@ jobs:
         run: docker build --pull -t atlas-control-plane:ci ./control-plane
       - name: Build worker image
         run: docker build --pull -t atlas-worker:ci ./worker
+
+  compose-smoke:
+    name: Docker Compose runtime smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download source archive (avoid Git checkout SHA incompatibility)
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output /tmp/source.tar.gz
+          tar -xzf /tmp/source.tar.gz --strip-components=1 -C "${GITHUB_WORKSPACE}"
+      - name: Create isolated CI environment
+        run: |
+          printf 'POSTGRES_PASSWORD=%s\n' "$(openssl rand -hex 32)" > .env
+          printf 'API_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+          printf 'WORKER_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
+          printf 'METRICS_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
+          printf 'ATLAS_TENANT_KEYS=%s\n' '{"tenant_demo":"ci-only-random-test-key"}' >> .env
+          printf 'NODE_ENV=development\nAPP_ENV=development\nAPI_PORT=8080\n' >> .env
+      - name: Build and start all services
+        run: docker compose up --build -d
+      - name: Verify API readiness and all services
+        run: |
+          for attempt in $(seq 1 40); do
+            if curl --fail --silent http://127.0.0.1:8080/health/ready >/tmp/ready.json; then
+              cat /tmp/ready.json
+              break
+            fi
+            if [ "$attempt" -eq 40 ]; then
+              docker compose ps
+              docker compose logs --no-color
+              exit 1
+            fi
+            sleep 3
+          done
+          docker compose ps
+          test "$(docker compose ps --status running --services | sort | tr '\n' ' ')" = "api postgres worker "
+      - name: Clean up
+        if: always()
+        run: docker compose down -v
