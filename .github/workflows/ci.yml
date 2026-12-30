@@ -137,7 +137,7 @@ jobs:
           printf 'API_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
           printf 'WORKER_DB_PASSWORD=%s\n' "$(openssl rand -hex 32)" >> .env
           printf 'METRICS_TOKEN=%s\n' "$(openssl rand -hex 32)" >> .env
-          printf 'ATLAS_TENANT_KEYS=%s\n' '{"tenant_demo":"ci-only-random-test-key"}' >> .env
+          printf 'ATLAS_TENANT_KEYS=%s\n' '{"tenant_demo":"ci-only-random-test-key-0123456789-abcdef"}' >> .env
           printf 'NODE_ENV=development\nAPP_ENV=development\nAPI_PORT=8080\n' >> .env
       - name: Build and start all services
         run: docker compose up --build -d
