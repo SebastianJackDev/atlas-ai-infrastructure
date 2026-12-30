@@ -27,7 +27,7 @@ jobs:
           node-version: 22
       - name: Install dependencies
         working-directory: control-plane
-        run: npm install
+        run: npm install --no-audit
       - name: Apply non-breaking npm security updates
         working-directory: control-plane
         run: npm audit fix
