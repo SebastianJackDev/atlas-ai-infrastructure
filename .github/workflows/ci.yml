@@ -25,12 +25,10 @@ jobs:
         uses: actions/setup-node@v4
         with:
           node-version: 22
-      - name: Install dependencies
+      - name: Install dependencies reproducibly
         working-directory: control-plane
-        run: npm install --no-audit
-      - name: Apply non-breaking npm security updates
-        working-directory: control-plane
-        run: npm audit fix
+        run: |
+          if [ -s package-lock.json ]; then npm ci --no-audit; else npm install --no-audit; fi
       - name: Audit all npm dependencies
         working-directory: control-plane
         run: npm audit --audit-level=high
@@ -55,7 +53,7 @@ jobs:
       - name: Set up Go
         uses: actions/setup-go@v5
         with:
-          go-version: '1.25'
+          go-version: '1.26'
       - name: Resolve and verify Go modules
         working-directory: worker
         run: go mod tidy
