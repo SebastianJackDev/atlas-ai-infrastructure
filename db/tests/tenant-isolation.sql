@@ -104,7 +104,9 @@ BEGIN
     INSERT INTO idempotency_keys(tenant_id,key,request_hash,task_id,expires_at)
     VALUES ('tenant_a','cross-tenant-ref-001',repeat('b',64),'00000000-0000-0000-0000-00000000000b',now()+interval '1 day');
     RAISE EXCEPTION 'tenant A unexpectedly created a cross-tenant task reference';
-  EXCEPTION WHEN foreign_key_violation THEN NULL;
+  EXCEPTION
+    WHEN foreign_key_violation THEN NULL
+    WHEN insufficient_privilege THEN NULL;
   END;
 END $$;
 ROLLBACK;
