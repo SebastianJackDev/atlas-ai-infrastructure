@@ -1,0 +1,107 @@
+name: Deploy Atlas API to Google Cloud Run
+
+on:
+  workflow_dispatch:
+    inputs:
+      project_id:
+        description: Google Cloud project ID
+        required: true
+        type: string
+      region:
+        description: Cloud Run region
+        required: true
+        default: us-central1
+        type: string
+      tenant_id:
+        description: Single tenant ID served by this API instance
+        required: true
+        type: string
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: atlas-cloud-run-api-${{ inputs.project_id }}-${{ inputs.region }}
+  cancel-in-progress: false
+
+jobs:
+  deploy-api:
+    name: Build and deploy API (manual staging only)
+    runs-on: ubuntu-latest
+    environment: google-cloud-staging
+    steps:
+      - name: Check out source
+        uses: actions/checkout@v4
+
+      - name: Fail closed if reproducible npm lockfile is missing
+        run: |
+          test -s control-plane/package-lock.json || {
+            echo "::error::control-plane/package-lock.json is missing. Generate and commit the reviewed lockfile before deployment."
+            exit 1
+          }
+
+      - name: Authenticate to Google Cloud with Workload Identity Federation
+        uses: google-github-actions/auth@v2
+        with:
+          workload_identity_provider: ${{ secrets.GCP_WORKLOAD_IDENTITY_PROVIDER }}
+          service_account: ${{ secrets.GCP_DEPLOY_SERVICE_ACCOUNT }}
+
+      - name: Set up gcloud
+        uses: google-github-actions/setup-gcloud@v2
+
+      - name: Configure Artifact Registry
+        run: gcloud auth configure-docker ${{ inputs.region }}-docker.pkg.dev --quiet
+
+      - name: Build and push API image
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          REGION: ${{ inputs.region }}
+          IMAGE_TAG: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/atlas/atlas-api:${IMAGE_TAG}"
+          docker build --pull -t "$IMAGE" ./control-plane
+          docker push "$IMAGE"
+          echo "IMAGE=$IMAGE" >> "$GITHUB_ENV"
+
+      - name: Deploy single-tenant API to Cloud Run
+        env:
+          PROJECT_ID: ${{ inputs.project_id }}
+          REGION: ${{ inputs.region }}
+          TENANT_ID: ${{ inputs.tenant_id }}
+          OIDC_ISSUER: ${{ vars.ATLAS_OIDC_ISSUER }}
+          OIDC_AUDIENCE: ${{ vars.ATLAS_OIDC_AUDIENCE }}
+          OIDC_JWKS_URL: ${{ vars.ATLAS_OIDC_JWKS_URL }}
+          DB_SECRET: ${{ secrets.ATLAS_API_DATABASE_URL_SECRET }}
+          METRICS_SECRET: ${{ secrets.ATLAS_METRICS_TOKEN_SECRET }}
+          CA_SECRET: ${{ secrets.ATLAS_POSTGRES_CA_SECRET }}
+        run: |
+          set -euo pipefail
+          for name in OIDC_ISSUER OIDC_AUDIENCE OIDC_JWKS_URL DB_SECRET METRICS_SECRET CA_SECRET; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Required GitHub environment value is missing: $name"
+              exit 1
+            fi
+          done
+          if ! printf '%s' "$TENANT_ID" | grep -Eq '^[A-Za-z0-9_-]{1,50}$'; then
+            echo "::error::tenant_id must contain 1-50 letters, digits, underscores, or hyphens."
+            exit 1
+          fi
+          gcloud run deploy atlas-api \
+            --project "$PROJECT_ID" \
+            --region "$REGION" \
+            --platform managed \
+            --image "$IMAGE" \
+            --allow-unauthenticated \
+            --port 8080 \
+            --cpu 1 \
+            --memory 512Mi \
+            --concurrency 10 \
+            --min 0 \
+            --max 1 \
+            --timeout 60 \
+            --cpu-throttling \
+            --set-env-vars "NODE_ENV=production,PORT=8080,ATLAS_DATABASE_TENANT_ID=$TENANT_ID,OIDC_ISSUER=$OIDC_ISSUER,OIDC_AUDIENCE=$OIDC_AUDIENCE,OIDC_JWKS_URL=$OIDC_JWKS_URL,OIDC_TENANT_CLAIM=tenant_id,DB_POOL_MAX=5,MAX_ACTIVE_TASKS_PER_TENANT=100" \
+            --set-secrets "/var/secrets/database-url=$DB_SECRET:latest,/var/secrets/metrics-token=$METRICS_SECRET:latest,/var/secrets/postgres-ca=$CA_SECRET:latest" \
+            --set-env-vars "DATABASE_URL_FILE=/var/secrets/database-url,METRICS_TOKEN_FILE=/var/secrets/metrics-token,DATABASE_SSL_CA=/var/secrets/postgres-ca"
