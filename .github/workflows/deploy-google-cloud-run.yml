@@ -102,6 +102,5 @@ jobs:
             --max 1 \
             --timeout 60 \
             --cpu-throttling \
-            --set-env-vars "NODE_ENV=production,PORT=8080,ATLAS_DATABASE_TENANT_ID=$TENANT_ID,OIDC_ISSUER=$OIDC_ISSUER,OIDC_AUDIENCE=$OIDC_AUDIENCE,OIDC_JWKS_URL=$OIDC_JWKS_URL,OIDC_TENANT_CLAIM=tenant_id,DB_POOL_MAX=5,MAX_ACTIVE_TASKS_PER_TENANT=100" \
-            --set-secrets "/var/secrets/database-url=$DB_SECRET:latest,/var/secrets/metrics-token=$METRICS_SECRET:latest,/var/secrets/postgres-ca=$CA_SECRET:latest" \
-            --set-env-vars "DATABASE_URL_FILE=/var/secrets/database-url,METRICS_TOKEN_FILE=/var/secrets/metrics-token,DATABASE_SSL_CA=/var/secrets/postgres-ca"
+            --set-env-vars "NODE_ENV=production,PORT=8080,ATLAS_DATABASE_TENANT_ID=$TENANT_ID,OIDC_ISSUER=$OIDC_ISSUER,OIDC_AUDIENCE=$OIDC_AUDIENCE,OIDC_JWKS_URL=$OIDC_JWKS_URL,OIDC_TENANT_CLAIM=tenant_id,DB_POOL_MAX=5,MAX_ACTIVE_TASKS_PER_TENANT=100,DATABASE_URL_FILE=/var/secrets/database-url,METRICS_TOKEN_FILE=/var/secrets/metrics-token,DATABASE_SSL_CA=/var/secrets/postgres-ca" \
+            --set-secrets "/var/secrets/database-url=$DB_SECRET:latest,/var/secrets/metrics-token=$METRICS_SECRET:latest,/var/secrets/postgres-ca=$CA_SECRET:latest"
