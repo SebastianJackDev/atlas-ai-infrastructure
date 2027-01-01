@@ -104,6 +104,67 @@ jobs:
           PGPASSWORD: ci-postgres-password
         run: psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/tests/rls.integration.sql
 
+  postgres-tenant-principals:
+    name: PostgreSQL per-tenant principal isolation
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: ci-postgres-password
+          POSTGRES_DB: atlas
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d atlas"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 20
+    steps:
+      - name: Download source archive
+        run: |
+          curl --fail --location --retry 3 --retry-delay 2 \
+            -H "Accept: application/vnd.github+json" \
+            "${GITHUB_API_URL}/repos/${GITHUB_REPOSITORY}/tarball/${GITHUB_SHA}" \
+            --output /tmp/source.tar.gz
+          tar -xzf /tmp/source.tar.gz --strip-components=1 -C "${GITHUB_WORKSPACE}"
+      - name: Create base schema and legacy roles
+        env:
+          PGPASSWORD: ci-postgres-password
+          API_DB_PASSWORD: ci-api-password-for-tests-only
+          WORKER_DB_PASSWORD: ci-worker-password-for-tests-only
+        run: |
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/000_roles.sql
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/001_init.sql
+      - name: Apply production session_user RLS migration
+        env:
+          PGPASSWORD: ci-postgres-password
+        run: psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/migrations/004_tenant_principal_rls.sql
+      - name: Provision isolated API and worker principals
+        env:
+          PGPASSWORD: ci-postgres-password
+          ATLAS_TENANT_ID: tenant_a
+          ATLAS_TENANT_DB_PASSWORD: ci-tenant-a-api-password-0123456789abcdef
+          ATLAS_WORKER_DB_PASSWORD: ci-tenant-a-worker-password-0123456789abcdef
+        run: |
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/provision_tenant_role.sql
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/provision_worker_role.sql
+        # Provision tenant B in a separate invocation so each role receives a distinct secret.
+      - name: Provision tenant B principals
+        env:
+          PGPASSWORD: ci-postgres-password
+          ATLAS_TENANT_ID: tenant_b
+          ATLAS_TENANT_DB_PASSWORD: ci-tenant-b-api-password-0123456789abcdef
+          ATLAS_WORKER_DB_PASSWORD: ci-tenant-b-worker-password-0123456789abcdef
+        run: |
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/provision_tenant_role.sql
+          psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/provision_worker_role.sql
+      - name: Verify production tenant principal isolation
+        env:
+          PGPASSWORD: ci-postgres-password
+        run: psql -h localhost -U postgres -d atlas -v ON_ERROR_STOP=1 -f db/tests/tenant-isolation.sql
+
   docker-build:
     name: Docker image builds
     runs-on: ubuntu-latest
