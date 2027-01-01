@@ -65,6 +65,14 @@ jobs:
       - name: Run race tests
         working-directory: worker
         run: go test -race ./...
+      - name: Run go vet
+        working-directory: worker
+        run: go vet ./...
+      - name: Install govulncheck
+        run: go install golang.org/x/vuln/cmd/govulncheck@latest
+      - name: Scan Go dependencies for known vulnerabilities
+        working-directory: worker
+        run: govulncheck ./...
 
   postgres-rls:
     name: PostgreSQL RLS integration
